@@ -1,40 +1,27 @@
-# Conciliación Bancaria Automática (Condominios & Edificios Chile)
+# Conciliación Bancaria · Auditoría Cargos vs ComunidadFeliz
 
-Sistema de conciliación bancaria inteligente multi-origen diseñado para condominios chilenos. Convierte cartolas crudas (Banco de Chile, Santander, BCI) y reportes de ERPs (Comunidad Feliz, Edifito, Kastor) a un estándar único canónico mediante SheetJS, agrupando cuotas prorrateadas y ejecutando un motor de conciliación en cascada de 4 niveles.
+Aplicación web 100% local (React + TypeScript + Tailwind + SheetJS) para auditar el **100 % de los cargos bancarios** de los 12 meses (enero a diciembre) contra los informes de **Movimientos de Egreso de ComunidadFeliz**, incluyendo reporte patrimonial independiente de **Fondo de Reserva**.
 
-## Estructura del Proyecto
+## Cómo ejecutar
 
-```
-conciliacion-bancaria/
-├── public/
-│   └── templates/                    # Accesibles vía URL directa en el navegador (/templates/...)
-│       ├── plantilla_banco_estandar.xlsx
-│       └── plantilla_egresos_estandar.xlsx
-└── src/
-    ├── adapters/                     # Entrada y Salida de archivos (SheetJS)
-    │   ├── profiles.ts               # Diccionario de perfiles (Banco de Chile, Santander, CF)
-    │   ├── excelProcessor.ts         # Detección inteligente de cabeceras y lectura cruda
-    │   ├── normalizers.ts            # Normalización canónica + validador de continuidad de saldos
-    │   └── excelExporter.ts          # Generador del Excel final de auditoría multi-hoja
-    ├── engine/                       # Motor de Conciliación Automática
-    │   ├── folioAggregator.ts        # Agrupa folios prorrateados (cuotas) antes del match
-    │   ├── cascadeEngine.ts          # Orquestador del pipeline en cascada de 4 niveles
-    │   ├── matchers/
-    │   │   ├── level0Exceptions.ts   # DAPs, cheques devueltos, comisiones
-    │   │   ├── level1Exact.ts        # Match 1:1 (Monto + fuzzy name + ventana 35 días)
-    │   │   ├── level2Grouped.ts      # Match 1:N (cuotas o múltiples folios) y N:1
-    │   │   └── level3Refunds.ts      # Reembolsos al administrador por monto exacto
-    │   └── textSimilarity.ts         # Limpieza de glosas ("TRASPASO A:") y Levenshtein
-    ├── models/
-    │   └── schema.ts                 # Interfaces TS (JSON Canónico) y modelos relacionales
-    └── ui/
-        ├── FileUploaderZone.tsx      # Drag & Drop con auto-detección y alerta de saldos
-        ├── SplitScreenTable.tsx      # Mesa Banco vs ERP con match manual interactivo
-        └── AuditSummaryView.tsx      # Dashboard comparativo mensual y botón de descarga
+```bash
+npm install
+npm run dev
 ```
 
-## Ventajas Clave de esta Arquitectura
+Luego abre `http://localhost:5173` en tu navegador. Ningún dato financiero se envía a servidores externos: todo se procesa localmente en el navegador.
 
-1. **`public/templates/` desacoplado de la compilación:** Evita que Webpack / Turbopack intenten procesar los binarios `.xlsx` y permite descargas HTML nativas: `<a href="/templates/plantilla_banco_estandar.xlsx" download>`.
-2. **`excelExporter.ts` dedicado:** Mantiene los componentes React ligeros mientras gestiona la construcción de libros multi-hoja (`MATCH CHECK`, `RESUMEN`, `HUÉRFANOS BANCO`, `HUÉRFANOS ERP`, `FONDO RESERVA`).
-3. **`folioAggregator.ts` para prorrateos:** Maneja la discrepancia clásica de Comunidad Feliz (ej. 1.018 filas de cuotas correspondientes a 863 folios únicos), permitiendo contrastar tanto el gasto consolidado como sus mensualidades individuales.
+## Pipeline implementado
+
+1. **Ingesta y Consolidación (ETL)**:
+   - **Cartolas Bancarias**: acepta 1 Excel con 12 hojas (Ene–Dic) o múltiples archivos mensuales. Descarta automáticamente **Abonos**, **Saldos** y filas de totales; conserva solo **Cargos**.
+   - **Egresos ComunidadFeliz**: consolida los 12 meses preservando todas las columnas originales e inicializa la columna `N° Cartola = NULL`.
+   - Detección automática de encabezados y mapeo manual editable para cualquier banco chileno.
+2. **Motor de Pareo en 2 Niveles**:
+   - **Nivel 1 (Exacto 1:1)**: busca por mes + monto exacto, con desempate inteligente mediante *fuzzy matching* de glosa bancaria vs concepto/proveedor y cercanía de fecha.
+   - **Nivel 2 (Agrupado 1:N · Subset Sum)**: para cargos masivos/nóminas (ej. $20.000.000 en una fecha = 5 egresos del mismo día), encuentra el subconjunto exacto cuya suma iguala al cargo y asigna el mismo `N° Cartola` a todas las partidas involucradas.
+3. **Auditoría de Excepciones y Conciliación Manual**:
+   - Separa **Cargos Huérfanos** (banco sin respaldo CF) y **Egresos Pendientes** (`N° Cartola = NULL`) con mesa de vinculación manual 1:1 y 1:N.
+4. **Reporte Patrimonial — Fondo de Reserva & Exportación Excel**:
+   - Listado independiente de cargos conciliados ejecutados contra **Fondo de Reserva** (patrimonio, fuera de prorrateo de gastos comunes operacionales).
+   - Exportación de libro Excel completo de 7 hojas (`Resumen Auditoria`, `Consolidado Pareado`, `Egresos CF + N° Cartola`, `Cargos Bancarios`, `Cargos Huerfanos`, `Egresos Pendientes` y `Fondo de Reserva`).
